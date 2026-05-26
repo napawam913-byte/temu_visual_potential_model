@@ -1,0 +1,10 @@
+{
+  "label_name": "codex_opportunity_label",
+  "source": "Codex GPT-5.5 sub-agent per-row judgment",
+  "positive_count": 2140,
+  "labeled_count": 4000,
+  "original_product_count": 10000,
+  "positive_rate": 0.535,
+  "score_column": "opportunity_score",
+  "rubric": "data/codex_labeling/LABELING_GUIDE.md"
+}
