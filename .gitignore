@@ -30,3 +30,7 @@ outputs/*
 *.log
 *.tmp
 *.bak
+
+data/raw/temu_frontend_exports/*
+!data/raw/temu_frontend_exports/.gitkeep
+!data/raw/temu_frontend_exports/README.md
