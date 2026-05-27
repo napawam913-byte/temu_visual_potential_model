@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "1688 Supply Pool Capture",
+  "description": "Capture current 1688 offer pages into a local Excel-ready supply pool.",
+  "version": "0.3.0",
+  "action": {
+    "default_title": "1688 商品池采集"
+  },
+  "permissions": ["activeTab", "scripting", "sidePanel", "storage", "tabs"],
+  "host_permissions": ["*://*.1688.com/*", "http://127.0.0.1:*/*", "http://localhost:*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://*.1688.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

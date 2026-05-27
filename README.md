@@ -1,5 +1,36 @@
 # Temu Visual Potential Model
 
+## 当前主路线
+
+当前新增主路线文档：
+
+```text
+1688_TEMU_VALIDATION_ROADMAP.md
+1688_PLUGIN_ANALYSIS.md
+```
+
+项目方向从单纯的 Temu 高潜商品模型，升级为“1688 货源驱动的 Temu 上架机会验证系统”：前期开源阶段用 Codex 建立高质量判断样本，后续节流阶段逐步用本地模型、RPA、图片/标题向量、LightGBM/XGBoost 替代高成本环节。
+
+第一版 1688 商品池模板：
+
+```text
+templates/1688_supply_pool_template.csv
+data/raw/1688_supply_pool/
+```
+
+把 1688 插件导出、手工整理或工作台导出的 CSV/XLSX/JSON/JSONL 放入 `data/raw/1688_supply_pool/` 后，可以运行：
+
+```powershell
+python scripts/normalize_1688_supply_pool.py --input "D:\learning\temu_visual_potential_model\data\raw\1688_supply_pool\your_1688_file.xlsx" --output-dir "D:\learning\temu_visual_potential_model\outputs"
+```
+
+输出：
+
+```text
+outputs/1688_supply_pool_normalized_<timestamp>.xlsx
+outputs/1688_temu_validation_tasks_<timestamp>.xlsx
+```
+
 ## 最新方案文档
 
 当前项目已经从“周销量代理模型”升级为“Temu 产品进入机会判断模型”。后续以以下文档为准：

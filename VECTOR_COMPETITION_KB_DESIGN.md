@@ -195,8 +195,8 @@ top_k = 100 或 200
 ### 5.1 高相似：疑似同款
 
 ```text
-combined_similarity >= 0.86
-或 image_similarity >= 0.90
+same_product_score >= 0.90
+或 image_similarity >= 0.93 且 title_similarity >= 0.75
 ```
 
 含义：
@@ -214,8 +214,8 @@ temu_same_product_count
 ### 5.2 中相似：同类竞品
 
 ```text
-combined_similarity >= 0.76
-且 combined_similarity < 0.86
+same_product_score >= 0.75
+且 same_product_score < 0.90
 ```
 
 含义：
@@ -554,3 +554,31 @@ Temu 价格还没被打穿
 +
 评论和头部垄断还没形成壁垒
 ```
+
+## 13. 相似度阈值确认
+
+第一阶段相似度分层使用以下机器可读配置：
+
+```text
+temu_visual_potential_model/config.py
+  SAME_PRODUCT_SCORE_WEIGHTS
+  SIMILARITY_THRESHOLDS
+```
+
+核心规则：
+
+```text
+same_product_score >= 0.90
+  = 高度疑似同款 / 强竞品
+
+0.85 - 0.90
+  = 疑似同款，需要 Codex / 人工复核
+
+0.75 - 0.85
+  = 相似商品 / 同用途竞品
+
+0.55 - 0.75
+  = 同类需求，但不直接算同款竞争
+```
+
+只有 `same_product_score >= 0.90` 的商品才进入 `temu_same_product_count`。

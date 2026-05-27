@@ -1,0 +1,55 @@
+{
+  "job_id": "demo_job",
+  "status_path": "rpa/output/status.json",
+  "log_path": "rpa/logs/demo_job.jsonl",
+  "output_path": "rpa/output/demo_extract.json",
+  "browser": {
+    "headless": false,
+    "channel": "chromium",
+    "user_data_dir": "rpa/profiles/default",
+    "viewport_width": 1365,
+    "viewport_height": 900,
+    "locale": "en-US",
+    "timezone_id": "America/Los_Angeles",
+    "slow_mo_ms": 0
+  },
+  "human": {
+    "profile": "cautious",
+    "idle_min_sec": 0.4,
+    "idle_max_sec": 1.8,
+    "typing_delay_min_ms": 45,
+    "typing_delay_max_ms": 160,
+    "mouse_step_delay_min_ms": 4,
+    "mouse_step_delay_max_ms": 18,
+    "mouse_noise_px": 1.2,
+    "overshoot_chance": 0.18
+  },
+  "task": {
+    "target_url": "https://example.com",
+    "max_retries": 2,
+    "actions": [
+      {
+        "type": "goto",
+        "url": "https://example.com"
+      },
+      {
+        "type": "idle",
+        "min_sec": 0.8,
+        "max_sec": 1.6
+      },
+      {
+        "type": "scroll",
+        "delta_y": 520
+      },
+      {
+        "type": "extract_text",
+        "name": "page_heading",
+        "selector": "h1"
+      },
+      {
+        "type": "screenshot",
+        "path": "rpa/output/demo_page.png"
+      }
+    ]
+  }
+}

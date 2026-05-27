@@ -35,6 +35,10 @@ Raw exported CSV/JSONL/XLSX files are ignored by Git by default. Keep only stabl
 
 The extension can collect frontend fields and page-level competition features. Image downloading, image processing, SigLIP/open_clip embeddings, and vector similarity are still handled by the Python pipeline after export.
 
+If assistant fields such as weekly sales, monthly sales, supply price, rating, or shop type are empty, reload the unpacked extension and refresh the Temu page before exporting again. The collector injects a small `document_start` hook for `Temu选品助手` closed shadow DOM, then uses DOM proximity and on-screen geometry to match assistant blocks back to product cards. The hook only works for assistant cards created after the page refresh.
+
+The schema export also includes a low-competition high-GMV signal. It estimates page/category GMV from assistant total sales when available, otherwise from `front_sold_num * price`, then compares that demand pool against same/similar/related competitor counts.
+
 ## Data Purpose
 
 This collector is the first Temu frontend data source for the opportunity model. It captures listing, sales, price, assistant panel, shop, category, promotion, and page-level competition signals. These records are exported in the unified cross-platform listing schema before vector matching and model scoring.

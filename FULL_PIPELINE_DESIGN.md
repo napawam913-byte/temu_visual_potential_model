@@ -4,6 +4,25 @@
 目标：从 Temu 前端数据开始，逐步扩展到 Amazon、1688、TikTok Shop、独立站等多平台商品来源，最终判断商品放到 Temu 上是否还有进入窗口。  
 核心定位：训练的是 **Temu 产品进入机会判断模型**，不是单纯销量预测模型，也不是 CTR 模型。
 
+## 0. 当前主路线更新：1688 货源驱动
+
+当前优先路线详见：
+
+```text
+1688_TEMU_VALIDATION_ROADMAP.md
+```
+
+新的开发顺序是：
+
+```text
+先建立 1688 候选货源池
+再用 Codex 生成 Temu 搜索词并做高质量验证
+然后沉淀判断标签
+最后逐步用 RPA、插件、HTML 解析、SigLIP/CLIP、bge/e5、LightGBM/XGBoost、本地大模型 Agent 替代高成本 Codex 环节
+```
+
+原有 Temu 前端采集、向量库、LightGBM 训练和 HTML 看板方案不废弃，而是作为后续节流阶段和规模化阶段继续使用。
+
 ## 1. 总原则
 
 ```text
@@ -190,11 +209,17 @@ temu_similar_product_count
 temu_related_product_count
 temu_top10_similarity_avg
 temu_top20_similar_sales
+temu_total_gmv_proxy
+temu_top20_gmv_proxy
+temu_top50_gmv_proxy
 temu_top20_review_median
 temu_top20_price_median
 temu_low_price_competitor_count
 temu_star_store_competitor_count
 temu_old_listing_competitor_count
+temu_competitor_count_proxy
+low_competition_high_gmv_score
+low_competition_high_gmv_signal
 temu_top3_sales_share
 competition_level
 temu_gap_type
@@ -249,6 +274,9 @@ shopOpenedAt
 pageTotalSold
 pageTop20Sold
 pageTop50Sold
+pageTotalGmv
+pageTop20Gmv
+pageTop50Gmv
 pageTop3SoldShare
 pageMedianPrice
 sameImageCount
@@ -256,6 +284,9 @@ sameExactTitleCount
 similarTitleCount
 sameAssistantCategoryCount
 cheaperCompetitorCount
+competitorCountProxy
+lowCompetitionHighGmvScore
+lowCompetitionHighGmvSignal
 ```
 
 ## 6. 图片标准化处理
@@ -512,7 +543,7 @@ weak_demand
 核心公式：
 
 ```text
-高潜 = 需求强度 + 趋势强度 + Temu竞争空隙 + 利润空间 - 风险
+高潜 = 需求强度 + 趋势强度 + Temu竞争空隙 + 低竞品高GMV机会密度 + 利润空间 - 风险
 ```
 
 判断维度：
@@ -521,6 +552,7 @@ weak_demand
 需求是否真实
 销量是否上升
 Temu 同类竞争是否少
+前端竞品少但同类总GMV是否高
 价格是否有利润
 评分/评论/库存是否健康
 是否被头部垄断
@@ -678,3 +710,46 @@ README.md
 当前项目运行说明。
 ```
 
+## 19. 相似度阈值确认
+
+第一阶段同款 / 强竞品判断使用严格阈值：
+
+```text
+same_product_score =
+  0.45 * image_similarity
+  + 0.35 * title_similarity
+  + 0.20 * category_similarity
+```
+
+```text
+same_product_score >= 0.90
+  = 高度疑似同款 / 强竞品
+
+0.85 - 0.90
+  = 疑似同款，交给 Codex / 人工复核
+
+0.75 - 0.85
+  = 相似商品 / 同用途竞品
+
+0.55 - 0.75
+  = 同类需求，不直接算同款竞争
+
+< 0.55
+  = 弱相关或无关
+```
+
+用户已确认：高度疑似同款 / 强竞品阈值使用 `>= 0.90`。
+
+## 20. Temu 采集约束
+
+商品销售数据不要进入商品详情页查看。
+
+第一阶段只允许使用：
+
+```text
+Temu 搜索结果页商品卡片
+Temu 选品助手在商品卡片上的面板数据
+搜索结果页 HTML / DOM
+```
+
+如果某个字段只能在详情页看到，则第一阶段标记为缺失，不通过点击详情页补采。

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>1688 商品池采集</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <header class="header">
+        <div>
+          <h1>1688 商品池采集</h1>
+          <p id="status" class="status">打开 1688 商品详情页后，先预抓，再加入商品池。</p>
+        </div>
+        <div class="counter">
+          <span id="itemCount">0</span>
+          <small>条</small>
+        </div>
+      </header>
+
+      <label class="field-label">
+        <span>采集类目</span>
+        <input id="categoryInput" type="text" placeholder="宠物用品" />
+      </label>
+
+      <div class="button-grid">
+        <button id="previewButton" class="secondary-button" type="button">预抓当前页</button>
+        <button id="captureButton" type="button">加入商品池</button>
+        <button id="exportButton" class="success-button" type="button">同步总表</button>
+        <button id="clearButton" class="danger-button" type="button">清空列表</button>
+      </div>
+
+      <section id="preview" class="preview" hidden></section>
+      <section id="storedList" class="stored-list" hidden></section>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

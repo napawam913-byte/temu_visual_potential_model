@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Temu Category Collector</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header>
+        <h1>Temu 类目采集</h1>
+        <p>只采集类目文本，不采集图片。</p>
+      </header>
+      <button id="collectBtn" type="button">采集并同步类目</button>
+      <section class="status" id="status">等待采集</section>
+      <section class="result">
+        <div class="result-title">采集结果</div>
+        <ul id="categoryList"></ul>
+      </section>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

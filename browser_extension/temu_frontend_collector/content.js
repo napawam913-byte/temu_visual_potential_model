@@ -251,6 +251,10 @@
   var panel = null;
   var tableBody = null;
   var listingTableBody = null;
+  var assistantBlockCache = {
+    at: 0,
+    blocks: []
+  };
   var statusEl = null;
   var statListingsEl = null;
   var statSoldEl = null;
@@ -762,6 +766,13 @@
     }
 
     var pieces = [];
+    if (node.getAttribute) {
+      var capturedShadowText = node.getAttribute("data-temu-finder-shadow-text");
+      if (capturedShadowText) {
+        pieces.push(capturedShadowText);
+      }
+    }
+
     var directText = textFrom(node);
     if (directText) {
       pieces.push(directText);
@@ -807,6 +818,85 @@
     return hasAssistantSignal(text) ? text : "";
   }
 
+  function rectArea(rect) {
+    return Math.max(0, rect.width || 0) * Math.max(0, rect.height || 0);
+  }
+
+  function horizontalOverlap(left, right) {
+    return Math.max(0, Math.min(left.right, right.right) - Math.max(left.left, right.left));
+  }
+
+  function collectAssistantBlocks() {
+    var now = Date.now();
+    if (now - assistantBlockCache.at < 1000) {
+      return assistantBlockCache.blocks;
+    }
+
+    var seen = new Set();
+    var blocks = [];
+    Array.from(document.querySelectorAll("body *")).forEach(function (node) {
+      if (!node || /^(SCRIPT|STYLE|NOSCRIPT|SVG|PATH)$/i.test(node.tagName || "")) {
+        return;
+      }
+
+      var text = assistantTextFromCandidate(node);
+      if (!text || seen.has(text)) {
+        return;
+      }
+
+      var rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+      if (!rect || rect.width < 80 || rect.height < 35) {
+        return;
+      }
+
+      seen.add(text);
+      blocks.push({
+        node: node,
+        text: text,
+        rect: rect,
+        area: rectArea(rect)
+      });
+    });
+
+    blocks.sort(function (a, b) {
+      return a.area - b.area;
+    });
+    assistantBlockCache = {
+      at: now,
+      blocks: blocks
+    };
+    return blocks;
+  }
+
+  function findAssistantTextByGeometry(card) {
+    if (!card || !card.getBoundingClientRect) {
+      return "";
+    }
+
+    var cardRect = card.getBoundingClientRect();
+    var best = null;
+    collectAssistantBlocks().forEach(function (block) {
+      var overlap = horizontalOverlap(cardRect, block.rect);
+      var overlapRatio = cardRect.width > 0 ? overlap / cardRect.width : 0;
+      if (overlapRatio < 0.25) {
+        return;
+      }
+
+      var verticalDistance = block.rect.top >= cardRect.top - 20 ?
+        Math.abs(block.rect.top - cardRect.bottom) :
+        10000 + Math.abs(cardRect.top - block.rect.bottom);
+      var score = verticalDistance + (1 - overlapRatio) * 200 + Math.min(block.area / 10000, 50);
+      if (!best || score < best.score) {
+        best = {
+          score: score,
+          text: block.text
+        };
+      }
+    });
+
+    return best ? best.text : "";
+  }
+
   function findAssistantTextNearCard(card) {
     var candidates = [];
     var current = card;
@@ -835,7 +925,7 @@
         return text;
       }
     }
-    return "";
+    return findAssistantTextByGeometry(card);
   }
 
   function firstAssistantMatch(text, pattern) {
@@ -928,11 +1018,41 @@
     ));
   }
 
-  function parseAssistantSeries(text, label) {
+  function assistantSegmentByLabel(text, label, nextLabels) {
+    var stops = (nextLabels || []).map(function (nextLabel) {
+      return escapeRegex(nextLabel) + "\\s*[:\\uff1a]?";
+    });
+    stops.push("\\u67e5\\u770b\\u8be6\\u60c5");
+    stops.push("$");
+    return normalizeSpace(firstAssistantMatch(
+      text,
+      new RegExp(escapeRegex(label) + "\\s*[:\\uff1a]?\\s*(.+?)(?=\\s*(?:" + stops.join("|") + "))")
+    ));
+  }
+
+  function assistantMetricValue(segment, marker) {
+    var match = String(segment || "").match(new RegExp(
+      escapeRegex(marker) + "\\s*([¥￥$€£]?\\s*[\\d,.]+\\s*(?:[KkMmWw\\u4e07\\u4ebf])?)"
+    ));
+    return match ? cleanAssistantValue(match[1]) : "";
+  }
+
+  function parseAssistantSeries(text, label, nextLabels) {
     var day = "\\u65e5";
     var week = "\\u5468";
     var month = "\\u6708";
     var total = "\\u603b";
+    var segment = assistantSegmentByLabel(text, label, nextLabels);
+    var flexible = {
+      daily: assistantMetricValue(segment, "\u65e5"),
+      weekly: assistantMetricValue(segment, "\u5468"),
+      monthly: assistantMetricValue(segment, "\u6708"),
+      total: assistantMetricValue(segment, "\u603b")
+    };
+    if (flexible.daily || flexible.weekly || flexible.monthly || flexible.total) {
+      return flexible;
+    }
+
     var pattern = new RegExp(
       escapeRegex(label) +
         "\\s*[:\\uff1a]?\\s*(?:" + day + "\\s*([^\\s]+)\\s*)?" +
@@ -991,7 +1111,7 @@
       labels.shopOpenedAt
     ];
 
-    var sold = parseAssistantSeries(normalized, labels.sold);
+    var sold = parseAssistantSeries(normalized, labels.sold, nextProductLabels);
     if (sold) {
       info.assistantDailySold = sold.daily;
       info.assistantWeekSold = sold.weekly;
@@ -999,7 +1119,7 @@
       info.assistantTotalSold = sold.total;
     }
 
-    var sales = parseAssistantSeries(normalized, labels.sales);
+    var sales = parseAssistantSeries(normalized, labels.sales, nextProductLabels);
     if (sales) {
       info.assistantDailySales = sales.daily;
       info.assistantWeekSales = sales.weekly;
@@ -1166,6 +1286,11 @@
 
   function salesAmountForListing(listing) {
     return (Number(listing.sold) || 0) * (Number(listing.price) || 0);
+  }
+
+  function gmvProxyForListing(listing) {
+    var assistantTotalSales = parseCompactNumber(listing.assistantTotalSales);
+    return assistantTotalSales > 0 ? assistantTotalSales : salesAmountForListing(listing);
   }
 
   function revenueForListing(listing) {
@@ -1492,6 +1617,9 @@
         pageTotalSold: competition.pageTotalSold,
         pageTop20Sold: competition.pageTop20Sold,
         pageTop50Sold: competition.pageTop50Sold,
+        pageTotalGmv: competition.pageTotalGmv,
+        pageTop20Gmv: competition.pageTop20Gmv,
+        pageTop50Gmv: competition.pageTop50Gmv,
         pageTop3SoldShare: competition.pageTop3SoldShare,
         pageMedianPrice: competition.pageMedianPrice
       }
@@ -1506,6 +1634,41 @@
       return "medium";
     }
     return "low";
+  }
+
+  function competitorCountProxy(sameProductCount, similarProductCount, relatedProductCount) {
+    return Math.max(
+      Number(sameProductCount) || 0,
+      Number(similarProductCount) || 0,
+      Number(relatedProductCount) || 0
+    );
+  }
+
+  function lowCompetitionHighGmvScore(pageTotalGmv, competitorCount) {
+    var gmv = Number(pageTotalGmv) || 0;
+    var competitors = Number(competitorCount) || 0;
+    if (!gmv) {
+      return 0;
+    }
+    return Math.log(gmv + 1) / Math.log(competitors + 2);
+  }
+
+  function lowCompetitionHighGmvSignal(pageTotalGmv, competitorCount) {
+    var gmv = Number(pageTotalGmv) || 0;
+    var competitors = Number(competitorCount) || 0;
+    if (!gmv) {
+      return "unknown";
+    }
+    if (competitors <= 3 && gmv >= 10000) {
+      return "strong";
+    }
+    if (competitors <= 8 && gmv >= 5000) {
+      return "medium";
+    }
+    if (competitors <= 15 && gmv >= 10000) {
+      return "watch";
+    }
+    return "";
   }
 
   function temuGapTypeFor(listing, competitionLevel) {
@@ -1538,6 +1701,9 @@
     var similarProductCount = competition.similarTitleCount(listing);
     var relatedProductCount = category ? Math.max((competition.categoryCounts.get(category) || 1) - 1, similarProductCount) : similarProductCount;
     var lowPriceCompetitorCount = competition.cheaperCompetitorCount(listing);
+    var competitorCount = competitorCountProxy(sameProductCount, similarProductCount, relatedProductCount);
+    var gmvDensityScore = lowCompetitionHighGmvScore(competition.pageTotalGmv, competitorCount);
+    var gmvDensitySignal = lowCompetitionHighGmvSignal(competition.pageTotalGmv, competitorCount);
     var competitionLevel = competitionLevelFor(sameProductCount, similarProductCount, relatedProductCount, lowPriceCompetitorCount);
     var supplyRange = parsePriceRange(listing.assistantSupplyPrice);
     var dailySales = compactNumberOrBlank(listing.assistantDailySold);
@@ -1639,11 +1805,17 @@
         temu_related_product_count: relatedProductCount,
         temu_top10_similarity_avg: "",
         temu_top20_similar_sales: competition.pageTop20Sold,
+        temu_total_gmv_proxy: competition.pageTotalGmv,
+        temu_top20_gmv_proxy: competition.pageTop20Gmv,
+        temu_top50_gmv_proxy: competition.pageTop50Gmv,
         temu_top20_review_median: competition.pageTop20ReviewMedian,
         temu_top20_price_median: competition.pageTop20PriceMedian,
         temu_low_price_competitor_count: lowPriceCompetitorCount,
         temu_star_store_competitor_count: competition.starStoreCompetitorCount(listing),
         temu_old_listing_competitor_count: competition.oldListingCompetitorCount(listing),
+        temu_competitor_count_proxy: competitorCount,
+        low_competition_high_gmv_score: Number(gmvDensityScore.toFixed(4)),
+        low_competition_high_gmv_signal: gmvDensitySignal,
         temu_top3_sales_share: competition.pageTop3SoldShare,
         competition_level: competitionLevel,
         temu_gap_type: temuGapTypeFor(listing, competitionLevel),
@@ -1739,11 +1911,17 @@
     "temu_competition_features.temu_related_product_count",
     "temu_competition_features.temu_top10_similarity_avg",
     "temu_competition_features.temu_top20_similar_sales",
+    "temu_competition_features.temu_total_gmv_proxy",
+    "temu_competition_features.temu_top20_gmv_proxy",
+    "temu_competition_features.temu_top50_gmv_proxy",
     "temu_competition_features.temu_top20_review_median",
     "temu_competition_features.temu_top20_price_median",
     "temu_competition_features.temu_low_price_competitor_count",
     "temu_competition_features.temu_star_store_competitor_count",
     "temu_competition_features.temu_old_listing_competitor_count",
+    "temu_competition_features.temu_competitor_count_proxy",
+    "temu_competition_features.low_competition_high_gmv_score",
+    "temu_competition_features.low_competition_high_gmv_signal",
     "temu_competition_features.temu_top3_sales_share",
     "temu_competition_features.competition_level",
     "temu_competition_features.temu_gap_type",
@@ -1859,6 +2037,15 @@
     var top50Sold = ordered.slice(0, 50).reduce(function (sum, listing) {
       return sum + (Number(listing.sold) || 0);
     }, 0);
+    var totalGmv = ordered.reduce(function (sum, listing) {
+      return sum + gmvProxyForListing(listing);
+    }, 0);
+    var top20Gmv = ordered.slice(0, 20).reduce(function (sum, listing) {
+      return sum + gmvProxyForListing(listing);
+    }, 0);
+    var top50Gmv = ordered.slice(0, 50).reduce(function (sum, listing) {
+      return sum + gmvProxyForListing(listing);
+    }, 0);
     var top3Sold = ordered.slice().sort(function (a, b) {
       return (Number(b.sold) || 0) - (Number(a.sold) || 0);
     }).slice(0, 3).reduce(function (sum, listing) {
@@ -1909,6 +2096,9 @@
       pageTotalSold: totalSold,
       pageTop20Sold: top20Sold,
       pageTop50Sold: top50Sold,
+      pageTotalGmv: totalGmv,
+      pageTop20Gmv: top20Gmv,
+      pageTop50Gmv: top50Gmv,
       pageTop3SoldShare: totalSold > 0 ? top3Sold / totalSold : 0,
       pageMedianPrice: median(prices),
       pageTop20PriceMedian: median(top20Prices),
@@ -1962,6 +2152,9 @@
       "pageTotalSold",
       "pageTop20Sold",
       "pageTop50Sold",
+      "pageTotalGmv",
+      "pageTop20Gmv",
+      "pageTop50Gmv",
       "pageTop3SoldShare",
       "pageMedianPrice",
       "rank",
@@ -1985,6 +2178,9 @@
       "similarTitleCount",
       "sameAssistantCategoryCount",
       "cheaperCompetitorCount",
+      "competitorCountProxy",
+      "lowCompetitionHighGmvScore",
+      "lowCompetitionHighGmvSignal",
       "assistantDailySold",
       "assistantWeekSold",
       "assistantMonthSold",
@@ -2027,6 +2223,14 @@
       var imageKey = normalizedImageKey(listing.imageUrl);
       var titleKey = normalizeTitle(listing.title);
       var category = listingCategory(listing);
+      var sameProductCount = Math.max(
+        imageKey ? (competition.imageCounts.get(imageKey) || 1) : 1,
+        titleKey ? (competition.titleCounts.get(titleKey) || 1) : 1
+      ) - 1;
+      var similarProductCount = competition.similarTitleCount(listing);
+      var relatedProductCount = category ? Math.max((competition.categoryCounts.get(category) || 1) - 1, similarProductCount) : similarProductCount;
+      var competitorCount = competitorCountProxy(sameProductCount, similarProductCount, relatedProductCount);
+      var gmvDensityScore = lowCompetitionHighGmvScore(competition.pageTotalGmv, competitorCount);
       var supplyRange = parsePriceRange(listing.assistantSupplyPrice);
       rows.push([
         listing.searchKeyword || currentSearchKeyword(),
@@ -2036,6 +2240,9 @@
         competition.pageTotalSold,
         competition.pageTop20Sold,
         competition.pageTop50Sold,
+        formatScore(competition.pageTotalGmv),
+        formatScore(competition.pageTop20Gmv),
+        formatScore(competition.pageTop50Gmv),
         formatScore(competition.pageTop3SoldShare),
         formatScore(competition.pageMedianPrice),
         listing.rank,
@@ -2059,6 +2266,9 @@
         competition.similarTitleCount(listing),
         category ? (competition.categoryCounts.get(category) || 1) : "",
         competition.cheaperCompetitorCount(listing),
+        competitorCount,
+        Number(gmvDensityScore.toFixed(4)),
+        lowCompetitionHighGmvSignal(competition.pageTotalGmv, competitorCount),
         listing.assistantDailySold || "",
         listing.assistantWeekSold || "",
         listing.assistantMonthSold || "",
@@ -2387,6 +2597,10 @@
 
   function scanListings() {
     ensurePanel();
+    assistantBlockCache = {
+      at: 0,
+      blocks: []
+    };
 
     var cards = Array.from(document.querySelectorAll(CARD_SELECTOR));
     var added = 0;
@@ -2427,6 +2641,10 @@
     seenGoodsIds = new Set();
     listings = [];
     keywordStats = new Map();
+    assistantBlockCache = {
+      at: 0,
+      blocks: []
+    };
   }
 
   function getAssistantSamples(limit) {
@@ -2479,6 +2697,9 @@
         pageTotalSold: context.pageTotalSold,
         pageTop20Sold: context.pageTop20Sold,
         pageTop50Sold: context.pageTop50Sold,
+        pageTotalGmv: context.pageTotalGmv,
+        pageTop20Gmv: context.pageTop20Gmv,
+        pageTop50Gmv: context.pageTop50Gmv,
         pageTop3SoldShare: context.pageTop3SoldShare,
         pageMedianPrice: context.pageMedianPrice,
         pageTop20PriceMedian: context.pageTop20PriceMedian,
@@ -2489,6 +2710,21 @@
       var row = keywordStats.get(keyword);
       return row ? row.sources.slice() : [];
     },
-    getAssistantSamples: getAssistantSamples
+    getAssistantSamples: getAssistantSamples,
+    getAssistantBlocks: function () {
+      return collectAssistantBlocks().map(function (block) {
+        return {
+          text: block.text,
+          rect: {
+            left: block.rect.left,
+            top: block.rect.top,
+            right: block.rect.right,
+            bottom: block.rect.bottom,
+            width: block.rect.width,
+            height: block.rect.height
+          }
+        };
+      });
+    }
   };
 })();

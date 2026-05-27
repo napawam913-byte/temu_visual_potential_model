@@ -1,0 +1,17 @@
+{
+  "temu_search_page": {
+    "see_more_button": [
+      {
+        "name": "observed_see_more_1",
+        "type": "semantic_dom",
+        "role": "button",
+        "aria_label": "See more items",
+        "text": "See more",
+        "selector_hint": "[aria-label=\"See more items\"]",
+        "priority": 100,
+        "last_success_at": "2026-05-27T11:58:32",
+        "outer_html_sample": "<div class=\"_2ugbvrpI _3E4sGl93 _28_m8Owy R8mNGZXv _2rMaxXAr\" aria-label=\"See more items\" tabindex=\"0\" role=\"button\"><span class=\"_3cgghkPI\"></span><span class=\"_3LqgzxHv\">See more<svg class=\"mcZy82VG\" alt=\"\" xmlns=\"http://www.w3.org/2000/svg\" version=\"1.1\" viewBox=\"0 0 1024 1024\" width=\"1em\" height=\"1em\" fill=\"#222222\" aria-hidden=\"true\"><path d=\"M915.5 360.6c19.8 19.8 21.8 50.7 5.9 72.6l-5.9 7-362.1 362c-19.8 19.8-50.7 21.8-72.7 6l-6.9-6-362.1-362c-22-22-22-57.7 0-79.6 19.8-19.8 50.7-21.8 72.7-6l7 6 322.2 322.1 322.2-322.1c19.8-19.8 50.7-21.8 72.7-6l7 6z\"></path></svg></span></div>"
+      }
+    ]
+  }
+}

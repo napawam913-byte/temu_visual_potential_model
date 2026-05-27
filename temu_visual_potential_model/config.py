@@ -11,6 +11,19 @@ EMBEDDING_CACHE_DIR = CACHE_DIR / "embeddings"
 MODEL_DIR = PROJECT_ROOT / "models"
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 
+SAME_PRODUCT_SCORE_WEIGHTS = {
+    "image_similarity": 0.45,
+    "title_similarity": 0.35,
+    "category_similarity": 0.20,
+}
+
+SIMILARITY_THRESHOLDS = {
+    "strong_same_product": 0.90,
+    "possible_same_product_review": 0.85,
+    "similar_product": 0.75,
+    "same_category_demand": 0.55,
+}
+
 
 def ensure_project_dirs() -> None:
     for directory in [
