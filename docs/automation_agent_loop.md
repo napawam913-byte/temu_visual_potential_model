@@ -27,7 +27,7 @@ If a field is missing on the listing page, leave it missing rather than opening 
 
 ## Ledger Files
 
-Run `scripts/automation_task_ledger.py` to generate or refresh:
+Run `商品分析/automation_task_ledger.py` to generate or refresh:
 
 - `outputs/automation_task_ledger.json`
 - `outputs/automation_task_ledger.md`

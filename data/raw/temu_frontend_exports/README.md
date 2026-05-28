@@ -3,7 +3,7 @@
 Put CSV or JSONL files exported by the Chrome extension here.
 
 Expected source:
-`D:\learning\temu_visual_potential_model\browser_extension\temu_frontend_collector`
+`D:\learning\temu_visual_potential_model\temu采集\browser_extension\temu_frontend_collector`
 
 Recommended exports:
 

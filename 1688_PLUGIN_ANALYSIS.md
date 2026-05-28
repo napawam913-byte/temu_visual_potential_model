@@ -107,7 +107,7 @@ weight_kg
   -> 插件采集当前商品
   -> 本地保存 JSON / CSV
   -> 导入 temu_visual_potential_model
-  -> normalize_1688_supply_pool.py 标准化
+  -> 1688采集/normalize_1688_supply_pool.py 标准化
   -> Codex 生成 Temu 验证任务
 ```
 

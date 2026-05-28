@@ -4,12 +4,12 @@ This folder contains the Chrome extension used to collect Temu frontend listing 
 
 ## Folder Layout
 
-- `temu_frontend_collector/`: unpacked Chrome extension source.
-- `temu_frontend_collector/manifest.json`: Chrome MV3 manifest.
-- `temu_frontend_collector/content.js`: page parser, assistant panel parser, unified schema exporter, and competition context builder.
-- `temu_frontend_collector/panel.css`: floating panel styles.
-- `temu_frontend_collector/blacklist.json`: optional blacklist data.
-- `temu_frontend_collector/icons/`: extension icons.
+- `temu采集/browser_extension/temu_frontend_collector/`: unpacked Chrome extension source.
+- `temu采集/browser_extension/temu_frontend_collector/manifest.json`: Chrome MV3 manifest.
+- `temu采集/browser_extension/temu_frontend_collector/content.js`: page parser, assistant panel parser, unified schema exporter, and competition context builder.
+- `temu采集/browser_extension/temu_frontend_collector/panel.css`: floating panel styles.
+- `temu采集/browser_extension/temu_frontend_collector/blacklist.json`: optional blacklist data.
+- `temu采集/browser_extension/temu_frontend_collector/icons/`: extension icons.
 
 ## How To Load
 
@@ -17,7 +17,7 @@ This folder contains the Chrome extension used to collect Temu frontend listing 
 2. Enable Developer mode.
 3. Click Load unpacked.
 4. Select this folder:
-   `D:\learning\temu_visual_potential_model\browser_extension\temu_frontend_collector`
+   `D:\learning\temu_visual_potential_model\temu采集\browser_extension\temu_frontend_collector`
 
 ## Export Location
 

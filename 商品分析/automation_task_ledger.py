@@ -29,8 +29,8 @@ INITIAL_STEPS: list[dict[str, Any]] = [
         "evidence": [
             "Phase 1 decision: use Chrome CDP to control the user's logged-in Chrome profile with the Temu selection assistant extension.",
             "Sales data collection must stay on search-result cards and Temu selection assistant panels; do not open product detail pages.",
-            "browser_extension/temu_frontend_collector is used for frontend capture.",
-            "scripts/temu_load_more_from_chrome.py supports Chrome-driven page expansion.",
+            "temu采集/browser_extension/temu_frontend_collector is used for frontend capture.",
+            "temu采集/temu_load_more_from_chrome.py supports Chrome-driven page expansion.",
         ],
         "next_action": "Strengthen Chrome CDP search, See more loading, security-verification stop logic, and DOM/HTML export before considering Playwright migration.",
     },
@@ -41,7 +41,7 @@ INITIAL_STEPS: list[dict[str, Any]] = [
         "replacement_target": "code",
         "status": "active",
         "evidence": [
-            "scripts/normalize_1688_supply_pool.py normalizes supplier-side inputs.",
+            "1688采集/normalize_1688_supply_pool.py normalizes supplier-side inputs.",
             "temu_visual_potential_model/data_io.py provides reusable product table loading.",
         ],
         "next_action": "Keep normalization rules versioned and add validation samples for newly captured fields.",
@@ -53,8 +53,8 @@ INITIAL_STEPS: list[dict[str, Any]] = [
         "replacement_target": "code",
         "status": "active",
         "evidence": [
-            "scripts/export_codex_label_chunks.py exports chunk files and a manifest.",
-            "scripts/validate_codex_labels.py validates generated label JSONL files.",
+            "商品分析/export_codex_label_chunks.py exports chunk files and a manifest.",
+            "商品分析/validate_codex_labels.py validates generated label JSONL files.",
         ],
         "next_action": "Record which label fields still require human policy decisions before batch expansion.",
     },

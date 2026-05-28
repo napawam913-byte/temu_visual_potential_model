@@ -21,7 +21,7 @@ data/raw/1688_supply_pool/
 把 1688 插件导出、手工整理或工作台导出的 CSV/XLSX/JSON/JSONL 放入 `data/raw/1688_supply_pool/` 后，可以运行：
 
 ```powershell
-python scripts/normalize_1688_supply_pool.py --input "D:\learning\temu_visual_potential_model\data\raw\1688_supply_pool\your_1688_file.xlsx" --output-dir "D:\learning\temu_visual_potential_model\outputs"
+python 1688采集/normalize_1688_supply_pool.py --input "D:\learning\temu_visual_potential_model\data\raw\1688_supply_pool\your_1688_file.xlsx" --output-dir "D:\learning\temu_visual_potential_model\outputs"
 ```
 
 输出：

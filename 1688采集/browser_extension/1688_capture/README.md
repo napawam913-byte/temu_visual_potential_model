@@ -3,7 +3,7 @@
 This is the copied development extension for manually building a 1688 supply pool. It does not modify the original extension at:
 
 ```text
-D:\learning\temu_listing_workbench\browser_extension\1688_capture
+D:\learning\temu_visual_potential_model\1688采集\browser_extension\1688_capture
 ```
 
 ## Workbook Rule

@@ -9,7 +9,7 @@
 3. 加载已解压的扩展程序，选择：
 
 ```text
-D:\learning\temu_visual_potential_model\browser_extension\temu_category_collector
+D:\learning\temu_visual_potential_model\人群分析\browser_extension\temu_category_collector
 ```
 
 4. 打开 Temu 搜索结果页。

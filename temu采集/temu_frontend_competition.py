@@ -8,6 +8,7 @@ import json
 import math
 import random
 import re
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -19,9 +20,28 @@ from typing import Any
 import pandas as pd
 import websockets
 
-
 CDP_DEFAULT = "http://127.0.0.1:9222"
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+# Make human_rpa importable when the script is launched as a subprocess
+# (Python adds the script's own directory to sys.path, not the project root).
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from human_rpa.wind_mouse import WindMouseConfig, generate_mouse_path  # noqa: E402
+
+# WindMouse config used by NativeVisualInput — mirrors the Playwright-level settings
+# in human_rpa/actions.py so both automation paths share the same motion profile.
+_WIND_MOUSE_CFG = WindMouseConfig(
+    gravity=9.0,
+    wind=3.0,
+    max_step=12.0,
+    min_wait_ms=3.0,
+    max_wait_ms=12.0,
+    overshoot_prob=0.25,
+    overshoot_min_px=3,
+    overshoot_max_px=14,
+)
 OUTPUT_DIR = PROJECT_ROOT / "outputs"
 STORAGE_DIR = PROJECT_ROOT / "workbench" / "storage"
 SELECTOR_REGISTRY = STORAGE_DIR / "selector_registry.json"
@@ -203,21 +223,23 @@ JSON.stringify({
         ox, oy = self.viewport_origin
         return int(ox + x), int(oy + y)
 
-    def move_to(self, x: int, y: int, duration: float | None = None) -> None:
-        duration = duration if duration is not None else random.uniform(0.35, 0.75)
-        steps = max(10, int(duration * 45))
+    def move_to(self, x: int, y: int, duration: float | None = None) -> None:  # noqa: ARG002
+        # WindMouse path — replaces the previous single-control-point Bézier curve.
+        # `duration` is accepted for API compatibility but WindMouse controls its own
+        # timing via _WIND_MOUSE_CFG.min/max_wait_ms.
         point = ctypes.wintypes.POINT()
         self.user32.GetCursorPos(ctypes.byref(point))
-        start_x, start_y = point.x, point.y
-        ctrl_x = start_x + (x - start_x) * random.uniform(0.35, 0.65) + random.uniform(-45, 45)
-        ctrl_y = start_y + (y - start_y) * random.uniform(0.35, 0.65) + random.uniform(-35, 35)
-        for idx in range(1, steps + 1):
-            t = idx / steps
-            eased = t * t * (3 - 2 * t)
-            bx = (1 - eased) * (1 - eased) * start_x + 2 * (1 - eased) * eased * ctrl_x + eased * eased * x
-            by = (1 - eased) * (1 - eased) * start_y + 2 * (1 - eased) * eased * ctrl_y + eased * eased * y
-            self.user32.SetCursorPos(int(bx + random.uniform(-0.8, 0.8)), int(by + random.uniform(-0.8, 0.8)))
-            time.sleep(duration / steps)
+        path = generate_mouse_path(
+            float(point.x), float(point.y), float(x), float(y), _WIND_MOUSE_CFG
+        )
+        for px, py, delay_ms in path:
+            self.user32.SetCursorPos(int(px), int(py))
+            time.sleep(delay_ms / 1000.0)
+        self.user32.SetCursorPos(x, y)  # final pixel-perfect arrival
+        # Tell the human-mouse monitor where RPA last placed the cursor so it
+        # doesn't count this RPA move as a human intervention at the next checkpoint.
+        if HUMAN_MOUSE_MONITOR is not None:
+            HUMAN_MOUSE_MONITOR.update_rpa_position()
 
     def click_screen(self, x: int, y: int) -> None:
         self.move_to(x, y)
@@ -241,6 +263,10 @@ JSON.stringify({
         time.sleep(random.uniform(0.08, 0.16))
         self.user32.mouse_event(self.MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
         time.sleep(random.uniform(0.4, 0.8))
+        # Drag moved the cursor to `end` via raw SetCursorPos calls; sync the
+        # monitor so the drag endpoint is treated as an RPA position, not human drift.
+        if HUMAN_MOUSE_MONITOR is not None:
+            HUMAN_MOUSE_MONITOR.update_rpa_position()
 
     def wheel_down(self, notches: int = 4) -> None:
         for _ in range(notches):
@@ -265,6 +291,8 @@ JSON.stringify({
         self.key(ord("A"), ctrl=True)
 
     def type_text_stream(self, text: str) -> None:
+        # Mirrors the Gaussian inter-key timing in human_rpa/actions.py::human_type()
+        # so both automation paths produce the same keystroke rhythm.
         for char in text:
             vk_scan = self.user32.VkKeyScanW(ord(char))
             if vk_scan == -1:
@@ -272,7 +300,13 @@ JSON.stringify({
             vk = vk_scan & 0xFF
             shift = bool((vk_scan >> 8) & 1)
             self.key(vk, shift=shift)
-            time.sleep(random.uniform(0.045, 0.16))
+            delay = random.gauss(0.110, 0.035)
+            delay = max(0.030, min(0.40, delay))
+            if random.random() < 0.07:          # burst: fast consecutive keys
+                delay = random.uniform(0.025, 0.060)
+            time.sleep(delay)
+            if random.random() < 0.008:         # rare distraction pause mid-word
+                time.sleep(random.uniform(0.5, 1.6))
 
 
 def get_json(url: str) -> Any:
@@ -327,6 +361,16 @@ class HumanMouseInterventionMonitor:
         self.user32.GetCursorPos(ctypes.byref(point))
         return point.x, point.y
 
+    def update_rpa_position(self) -> None:
+        """Sync baseline to where RPA just placed the cursor.
+
+        Must be called after every NativeVisualInput cursor move so that
+        sample() only counts *human-initiated* deltas, not the RPA's own
+        movement.  Without this, RPA moves between checkpoints look exactly
+        like human interference and trigger the pause prompt immediately.
+        """
+        self.last_position = self.current_position()
+
     def sample(self, checkpoint: str) -> None:
         if self.prompt_requested or get_rpa_control_status() == "paused":
             return
@@ -365,19 +409,43 @@ async def wait_if_rpa_paused(checkpoint: str) -> None:
         await asyncio.sleep(1.0)
 
 
-def find_or_create_temu_target(cdp_url: str) -> dict[str, Any]:
-    targets = get_json(f"{cdp_url}/json/list")
-    temu_pages: list[dict[str, Any]] = []
-    for item in targets:
-        url = item.get("url", "")
-        if item.get("type") == "page" and "temu.com" in url and "bgn_verification" not in url:
-            temu_pages.append(item)
-    for item in temu_pages:
-        if "search_result" in item.get("url", ""):
-            return item
-    if temu_pages:
-        return temu_pages[0]
-    raise RuntimeError("No Temu page found on the CDP port. Open temu.com in the Chrome instance on port 9222 first.")
+def find_or_create_temu_target(cdp_url: str, wait_secs: int = 20) -> dict[str, Any]:
+    """
+    Return a CDP target for a Temu page.  Retries for up to *wait_secs* so the
+    script survives a short Chrome startup delay after the backend auto-launches it.
+    """
+    deadline = time.monotonic() + wait_secs
+    last_exc: Exception = RuntimeError("CDP not reachable")
+    while time.monotonic() < deadline:
+        try:
+            targets = get_json(f"{cdp_url}/json/list")
+            temu_pages: list[dict[str, Any]] = [
+                item for item in targets
+                if item.get("type") == "page"
+                and "temu.com" in item.get("url", "")
+                and "bgn_verification" not in item.get("url", "")
+            ]
+            for item in temu_pages:
+                if "search_result" in item.get("url", ""):
+                    return item
+            if temu_pages:
+                return temu_pages[0]
+            # Chrome is up but no Temu tab yet — open one via CDP REST API
+            try:
+                req = urllib.request.Request(f"{cdp_url}/json/new?https://www.temu.com", method="PUT")
+                urllib.request.urlopen(req, timeout=3)
+                time.sleep(3)
+            except Exception:
+                time.sleep(2)
+            continue
+        except (urllib.error.URLError, OSError) as exc:
+            last_exc = exc
+            time.sleep(1.5)
+    raise RuntimeError(
+        f"Chrome 调试端口（{cdp_url}）在 {wait_secs} 秒内无法连接。\n"
+        "请确认 Chrome 已通过 --remote-debugging-port=9222 启动，且没有其他 Chrome 占用该端口。\n"
+        f"原始错误：{last_exc}"
+    )
 
 
 async def eval_json(cdp: CdpClient, expression: str) -> Any:
@@ -450,6 +518,60 @@ FIND_SEARCH_UI_JS = r"""
     button: buttons[0] ? rectOf(buttons[0].el) : null,
     button_text: buttons[0] ? norm(buttons[0].el.innerText || buttons[0].el.textContent || buttons[0].el.getAttribute("aria-label")) : ""
   });
+})()
+"""
+
+
+DISMISS_OVERLAYS_JS = r"""
+(() => {
+  let clicked = 0;
+
+  // Layer 1: click OK / Close / Got-it text buttons inside any modal
+  const allBtns = Array.from(document.querySelectorAll(
+    'button, [role="button"], a[role="button"]'
+  ));
+  for (const el of allBtns) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    const txt = (el.textContent || el.getAttribute("aria-label") || "").trim().toLowerCase();
+    if (/^(ok|okay|got it|confirm|close|dismiss|continue|accept|确定|关闭|好的|我知道了)$/.test(txt)) {
+      el.click();
+      clicked++;
+    }
+  }
+
+  // Layer 1b: click ✕ / × close-icon buttons (small, top-right of modals)
+  if (clicked === 0) {
+    const closeEls = Array.from(document.querySelectorAll(
+      '[class*="close"], [class*="Close"], [class*="dismiss"], [class*="Dismiss"]'
+    ));
+    for (const el of closeEls) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.width < 60 && rect.height > 0 && rect.height < 60) {
+        el.click();
+        clicked++;
+        break;
+      }
+    }
+  }
+
+  // Layer 2: restore body scroll (modals set overflow:hidden)
+  document.body.style.overflow = "";
+  document.documentElement.style.overflow = "";
+
+  // Layer 3: if nothing worked, hide fixed high-z-index overlays
+  let hidden = 0;
+  if (clicked === 0) {
+    Array.from(document.body.children).forEach(el => {
+      const s = getComputedStyle(el);
+      if (s.position === "fixed" && parseInt(s.zIndex || "0") > 100) {
+        el.style.display = "none";
+        hidden++;
+      }
+    });
+  }
+
+  return JSON.stringify({ clicked, hidden });
 })()
 """
 
@@ -1172,6 +1294,32 @@ async def wheel(cdp: CdpClient, delta_y: float) -> None:
     await cdp.send("Input.dispatchMouseEvent", {"type": "mouseWheel", "x": 900, "y": 650, "deltaY": delta_y, "deltaX": 0})
 
 
+async def dismiss_overlays(cdp: CdpClient) -> dict[str, int]:
+    """
+    Three-layer popup dismissal:
+      1. Click OK/Close/× text buttons (polite)
+      2. Restore body scroll (modals often set overflow:hidden)
+      3. Force-hide fixed high-z-index elements if nothing else worked
+
+    Also sends an Escape keypress via CDP for dialogs that respond to it.
+    Safe to call at any point; silently ignores errors.
+    """
+    try:
+        # Escape key first — many Temu dialogs close on Escape
+        await press_key(cdp, "Escape", "Escape", 27)
+        await asyncio.sleep(0.3)
+        result = await cdp.send(
+            "Runtime.evaluate",
+            {"expression": DISMISS_OVERLAYS_JS, "returnByValue": True},
+        )
+        val = result.get("result", {}).get("value")
+        if val:
+            return json.loads(val)
+    except Exception:
+        pass
+    return {"clicked": 0, "hidden": 0}
+
+
 async def visual_search_term(cdp: CdpClient, visual: NativeVisualInput, term: str) -> None:
     await wait_if_rpa_paused(f"before_search:{term}")
     await cdp.send("Page.bringToFront")
@@ -1179,11 +1327,18 @@ async def visual_search_term(cdp: CdpClient, visual: NativeVisualInput, term: st
     state = await eval_json(cdp, PAGE_STATE_JS)
     if not state or "temu.com" not in str(state.get("url", "")):
         raise RuntimeError(f"Refusing to type into a non-Temu page: {(state or {}).get('url', '')}")
+
+    # Dismiss any popup/overlay before trying to interact with the search bar
+    await dismiss_overlays(cdp)
+    await asyncio.sleep(0.4)
+
     ui = await eval_json(cdp, FIND_SEARCH_UI_JS)
     if not ui:
         await cdp.send("Page.navigate", {"url": "https://www.temu.com/"})
         await asyncio.sleep(random.uniform(4.0, 6.0))
         await visual.refresh_viewport_origin(cdp)
+        await dismiss_overlays(cdp)
+        await asyncio.sleep(0.4)
         ui = await eval_json(cdp, FIND_SEARCH_UI_JS)
     if not ui:
         raise RuntimeError("Could not locate the visible Temu search input.")
@@ -1192,10 +1347,12 @@ async def visual_search_term(cdp: CdpClient, visual: NativeVisualInput, term: st
     input_rect = ui["input"]
     input_x = input_rect["x"] + min(input_rect["width"] * 0.5, input_rect["width"] - 30)
     input_y = input_rect["y"] + input_rect["height"] / 2
-    await click(cdp, input_x, input_y)
+    # Physical mouse click on the search bar so isTrusted=true
+    sx, sy = visual.viewport_to_screen(input_x, input_y)
+    visual.click_screen(sx, sy)
     await clear_focused_input(cdp)
     await asyncio.sleep(random.uniform(0.15, 0.35))
-    await type_text_stream_cdp(cdp, term)
+    visual.type_text_stream(term)
     await asyncio.sleep(random.uniform(0.25, 0.6))
 
     await wait_if_rpa_paused(f"before_submit:{term}")
@@ -1203,7 +1360,8 @@ async def visual_search_term(cdp: CdpClient, visual: NativeVisualInput, term: st
     if button_rect:
         bx = button_rect["x"] + button_rect["width"] / 2
         by = button_rect["y"] + button_rect["height"] / 2
-        await click(cdp, bx, by)
+        sbx, sby = visual.viewport_to_screen(bx, by)
+        visual.click_screen(sbx, sby)
     else:
         await press_key(cdp, "Enter", "Enter", 13)
     await asyncio.sleep(random.uniform(4.0, 6.5))
@@ -1227,6 +1385,8 @@ async def visual_drag_top_card_image(cdp: CdpClient, visual: NativeVisualInput) 
 async def find_see_more(cdp: CdpClient, max_scrolls: int, visual: NativeVisualInput | None = None) -> ButtonMatch | None:
     for attempt in range(max_scrolls + 1):
         await wait_if_rpa_paused(f"before_find_see_more:{attempt + 1}")
+        # Dismiss any popup that may have appeared during/after scroll
+        await dismiss_overlays(cdp)
         data = await eval_json(cdp, FIND_SEE_MORE_JS)
         if data:
             if data["y"] < 0 or data["y"] + data["height"] > 860:
@@ -1310,6 +1470,7 @@ async def search_and_collect(
         url = f"https://www.temu.com/search_result.html?search_key={urllib.parse.quote(term)}&search_method=user"
         await cdp.send("Page.navigate", {"url": url})
         await asyncio.sleep(random.uniform(4.0, 6.5))
+        await dismiss_overlays(cdp)
     state = await eval_json(cdp, PAGE_STATE_JS)
     if state and state.get("is_verification"):
         return {"term": term, "blocked_by_security": True, "state": state, "clicks": [], "page": None, "buttons": []}
@@ -1330,7 +1491,9 @@ async def search_and_collect(
         if visual:
             await visual.refresh_viewport_origin(cdp)
             await wait_if_rpa_paused(f"before_visible_click:{term}:{index + 1}")
-            await click(cdp, x, y)
+            # Physical mouse click on See More so isTrusted=true
+            sx, sy = visual.viewport_to_screen(x, y)
+            visual.click_screen(sx, sy)
         else:
             await wait_if_rpa_paused(f"before_cdp_click:{term}:{index + 1}")
             await click(cdp, x, y)
